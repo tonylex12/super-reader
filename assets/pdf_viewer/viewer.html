@@ -362,7 +362,13 @@
         document.getElementById('loading-text').innerText = 'Abriendo PDF...';
         
         const arrayBuffer = base64ToArrayBuffer(base64Data);
-        pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const version = pdfjsLib.version || '2.16.105';
+        pdfDoc = await pdfjsLib.getDocument({
+          data: arrayBuffer,
+          cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/cmaps/`,
+          cMapPacked: true,
+          disableWorker: true,
+        }).promise;
         
         window.ReactNativeWebView.postMessage(JSON.stringify({
           type: 'pdf-loaded',
@@ -396,7 +402,13 @@
         xhr.onload = async function() {
           if (this.status === 200 || this.status === 0) {
             try {
-              pdfDoc = await pdfjsLib.getDocument({ data: this.response }).promise;
+              const version = pdfjsLib.version || '2.16.105';
+              pdfDoc = await pdfjsLib.getDocument({
+                data: this.response,
+                cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/cmaps/`,
+                cMapPacked: true,
+                disableWorker: true,
+              }).promise;
               
               window.ReactNativeWebView.postMessage(JSON.stringify({
                 type: 'pdf-loaded',
@@ -614,6 +626,143 @@
       }
     }
 
+    // Utilidades para detectar y descifrar textos con mapas de caracteres (CMaps) corruptos/desplazados
+    function decryptScrambledText(text) {
+      const charMap = {
+        ']': 'a',
+        'U': '¿',
+        '=': '?',
+        '*': ',',
+        'á': 'í',
+        'Ú': 'é',
+        '×': 'á',
+        'í': 'ó',
+        'ñ': 'ú',
+        'é': 'ñ'
+      };
+      
+      return text.split('').map(char => {
+        if (charMap[char] !== undefined) return charMap[char];
+        
+        const code = char.charCodeAt(0);
+        
+        // Rango completo de caracteres desplazados por +1 en esta tipografía del PDF
+        if (
+          (code >= 45 && code <= 57 && code !== 46) || // - a 9 (excluyendo .)
+          (code >= 65 && code <= 89) ||                // A-Y
+          (code >= 97 && code <= 121)                  // a-y
+        ) {
+          return String.fromCharCode(code + 1);
+        }
+        return char;
+      }).join('');
+    }
+
+    function cleanGibberishTokens(text) {
+      // 1. Filtrar palabras sin sentido o títulos rotificados (ej. B8FF8S?I, 8HHCMN, etc.)
+      let cleaned = text.replace(/\b[A-Za-z0-9\?\]\[\*=-]{2,}\b/g, (match) => {
+        if (/^\d+$/.test(match)) return match; // conservar números puros
+        
+        const hasUpper = /[A-Z]/.test(match);
+        const hasDigits = /[0-9]/.test(match);
+        
+        // Letras mayúsculas y dígitos mezclados en la misma palabra son 100% de títulos corruptos
+        if (hasUpper && hasDigits) return '';
+        
+        // Signos de interrogación sueltos o a mitad de palabra no válidos
+        if (match.includes('?') && match.length > 1) return '';
+        if (match.includes(']') || match.includes('[') || match.includes('*') || match.includes('=')) return '';
+        
+        // Secuencias de mayúsculas sin vocales son ruido
+        if (hasUpper && !/[AEIOUYaeiouy]/.test(match)) return '';
+        
+        return match;
+      });
+
+      // 2. Eliminar consonantes mayúsculas/minúsculas sueltas residuales (no forman palabras en español ni inglés)
+      cleaned = cleaned.replace(/\b[b-df-np-rt-vx-zB-DF-NP-RT-VX-Z]\b/g, '');
+
+      // 3. Colapsar espacios múltiples sobrantes
+      return cleaned.replace(/\s+/g, ' ').trim();
+    }
+
+    function checkAndDecipher(text) {
+      // Buscar palabras en español cifradas bajo este patrón específico de corrupciones
+      const markers = /\b(cd|dm|ptd|tm|tm\]|knr|k\]r|o\]q\]|atdm|bqddmbh\]r)\b/gi;
+      const matches = text.match(markers);
+      if (matches && matches.length >= 2) {
+        const decrypted = decryptScrambledText(text);
+        return cleanGibberishTokens(decrypted);
+      }
+      return text;
+    }
+
+    function isParagraphGibberish(paragraph) {
+      const words = paragraph.trim().split(/\s+/);
+      if (words.length === 0) return false;
+      
+      let gibberishWordCount = 0;
+      let totalWordCount = 0;
+      
+      for (const word of words) {
+        // Ignorar palabras extremadamente cortas de 1 o 2 letras para no sesgar
+        if (word.length <= 2) continue;
+        
+        totalWordCount++;
+        
+        // 1. Contiene dígitos mezclados con letras (ej. g1pUW, B8FF8S)
+        if (/[A-Za-z]/.test(word) && /[0-9]/.test(word)) {
+          gibberishWordCount++;
+          continue;
+        }
+        
+        // 2. Transición minúscula -> mayúscula (ej. dSNK, bSOVOV, fO)
+        if (/[a-z][A-Z]/.test(word)) {
+          gibberishWordCount++;
+          continue;
+        }
+        
+        // 3. Contiene caracteres de control de cifrado residuales o símbolos extraños (ej. ], [, *)
+        if (/[\]\[\*=]/.test(word)) {
+          gibberishWordCount++;
+          continue;
+        }
+        
+        // 4. Palabra de 3+ letras en mayúsculas sin vocales estándares
+        const isUpper = /^[A-Z0-9\?]+$/.test(word);
+        if (isUpper && word.length >= 3 && !/[AEIOUYaeiouy]/.test(word)) {
+          gibberishWordCount++;
+          continue;
+        }
+      }
+      
+      // Si más del 25% de las palabras evaluadas son basura, marcamos todo el párrafo como gibberish
+      if (totalWordCount > 0) {
+        return (gibberishWordCount / totalWordCount) > 0.25;
+      }
+      
+      return false;
+    }
+
+    function filterGibberishParagraphs(text) {
+      const paragraphs = text.split('\n\n');
+      const cleanParagraphs = [];
+      
+      for (const p of paragraphs) {
+        const trimmed = p.trim();
+        if (!trimmed) continue;
+        
+        if (isParagraphGibberish(trimmed)) {
+          sendLog('Párrafo de basura descartado de la vista: ' + trimmed.substring(0, 50) + '...');
+          continue;
+        }
+        
+        cleanParagraphs.push(p);
+      }
+      
+      return cleanParagraphs.join('\n\n');
+    }
+
     // Extraer y mostrar el texto de una página
     async function loadPageText(pageNum) {
       if (!pdfDoc) return;
@@ -700,6 +849,15 @@
           }
           lastLineText = lineStr;
           lastY = y;
+        }
+
+        if (!reconstructedText.trim()) {
+          reconstructedText = "[Página vacía o contiene solo imágenes]";
+        } else {
+          // Detectar y descifrar automáticamente el texto si tiene codificación corrupta
+          reconstructedText = checkAndDecipher(reconstructedText);
+          // Filtrar párrafos ilegibles de basura residual no descifrable
+          reconstructedText = filterGibberishParagraphs(reconstructedText);
         }
 
         if (!reconstructedText.trim()) {
