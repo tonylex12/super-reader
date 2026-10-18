@@ -171,35 +171,41 @@ export default function App() {
   };
 
   // Actualizar historial al avanzar páginas o abrir archivo
-  const handlePageChange = async (page: number, totalPages: number, viewMode?: 'original' | 'text') => {
+  const updateCurrentFile = async (patch: Partial<RecentFile>) => {
     if (!selectedPdf) return;
-
     try {
-      // Filtrar y actualizar el archivo actual en la lista
-      const updatedHistory = recentFiles.filter(file => file.uri !== selectedPdf.uri);
-      
-      // Intentar preservar el viewMode anterior si no se pasa uno nuevo
       const existingFile = recentFiles.find(file => file.uri === selectedPdf.uri);
-      const resolvedViewMode = viewMode || existingFile?.viewMode || "original";
-
       const updatedFile: RecentFile = {
         uri: selectedPdf.uri,
         name: selectedPdf.name,
-        lastOpened: new Date().toISOString(),
-        page: page,
-        totalPages: totalPages,
-        viewMode: resolvedViewMode
+        lastOpened: new Date().toISOString(), page: 1, totalPages: 0,
+        ...existingFile, ...patch,
       };
-
-      // Colocar al inicio
-      const newHistory = [updatedFile, ...updatedHistory];
+      const newHistory = [updatedFile, ...recentFiles.filter(file => file.uri !== selectedPdf.uri)];
       setRecentFiles(newHistory);
-      
-      // Guardar en AsyncStorage
       await AsyncStorage.setItem('@superreader_history', JSON.stringify(newHistory));
     } catch (err) {
       console.error("Error guardando progreso:", err);
     }
+  };
+
+  const handlePageChange = (page: number, totalPages: number, viewMode?: 'original' | 'text') =>
+    updateCurrentFile({ page, totalPages, ...(viewMode ? { viewMode } : {}) });
+
+  const handleReaderStateChange = (state: { bookmarks: number[]; fontSize: number; scrollDirection: 'vertical' | 'horizontal' }) =>
+    updateCurrentFile(state);
+
+  const handleDeleteFile = (uri: string) => {
+    const file = recentFiles.find(item => item.uri === uri);
+    CustomAlert.alert("Eliminar documento", `\u00bfEliminar \"${file?.name || 'este documento'}\" de la biblioteca?`, [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Eliminar", style: "destructive", onPress: async () => {
+        const next = recentFiles.filter(item => item.uri !== uri);
+        setRecentFiles(next);
+        await AsyncStorage.setItem('@superreader_history', JSON.stringify(next));
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+      }},
+    ]);
   };
 
   // Limpiar historial de lectura
@@ -305,6 +311,7 @@ export default function App() {
             }}
             onPickNewFile={handlePickNewFile}
             onClearHistory={handleClearHistory}
+            onDeleteFile={handleDeleteFile}
             onToggleTheme={handleThemeChange}
             onDeleteNote={handleDeleteNote}
             onRestoreComplete={handleRestoreComplete}
@@ -316,9 +323,13 @@ export default function App() {
               pdfName={selectedPdf.name}
               initialPage={initialPage}
               initialViewMode={initialViewMode}
+              initialBookmarks={recentFiles.find(file => file.uri === selectedPdf.uri)?.bookmarks}
+              initialFontSize={recentFiles.find(file => file.uri === selectedPdf.uri)?.fontSize}
+              initialScrollDirection={recentFiles.find(file => file.uri === selectedPdf.uri)?.scrollDirection}
               theme={globalTheme}
               onBack={() => setCurrentScreen('dashboard')}
               onPageChange={handlePageChange}
+              onReaderStateChange={handleReaderStateChange}
               onThemeChange={handleThemeChange}
               onSaveNote={handleSaveNote}
             />

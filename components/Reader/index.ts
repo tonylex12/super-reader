@@ -8,3 +8,4 @@ export * from "./useReaderHtml";
 export * from "./types";
 export * from "./PomodoroTimer";
 export * from "./TimeInputModal";
+export * from "./SearchBar";

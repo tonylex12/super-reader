@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, TextInput } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -20,6 +20,7 @@ export default function Dashboard({
   onSelectFile,
   onPickNewFile,
   onClearHistory,
+  onDeleteFile,
   onToggleTheme,
   onDeleteNote,
   onRestoreComplete,
@@ -27,6 +28,8 @@ export default function Dashboard({
   const insets = useSafeAreaInsets();
   const colors = DASHBOARD_THEME_COLORS[theme];
   const [activeTab, setActiveTab] = useState<"history" | "notes">("history");
+  const [query, setQuery] = useState("");
+  const visibleFiles = recentFiles.filter(file => file.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -91,6 +94,22 @@ export default function Dashboard({
               onPickFile={onPickNewFile}
             />
 
+            {recentFiles.length > 2 && (
+              <View style={{ backgroundColor: colors.cardBg, borderColor: colors.cardBorder }} className="mb-6 flex-row items-center rounded-2xl border px-4">
+                <Feather name="search" size={18} color={colors.textMuted} />
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Buscar en tu biblioteca"
+                  placeholderTextColor={colors.textMuted}
+                  style={{ color: colors.text }}
+                  className="flex-1 py-3.5 pl-3 text-sm"
+                  returnKeyType="search"
+                />
+                {query.length > 0 && <TouchableOpacity onPress={() => setQuery("")}><Feather name="x" size={18} color={colors.textMuted} /></TouchableOpacity>}
+              </View>
+            )}
+
             {/* Sección de Historial */}
             <View className="flex-1">
               <View className="flex-row items-center justify-between mb-4">
@@ -110,18 +129,19 @@ export default function Dashboard({
                 )}
               </View>
 
-              {recentFiles.length === 0 ? (
+              {visibleFiles.length === 0 ? (
                 /* Estado vacío */
                 <EmptyHistoryState colors={colors} />
               ) : (
                 /* Lista de historial */
                 <View>
-                  {recentFiles.map((file) => (
+                  {visibleFiles.map((file) => (
                     <RecentFileCard
                       key={file.uri}
                       file={file}
                       colors={colors}
                       onOpen={() => onSelectFile(file.uri, file.name)}
+                      onDelete={() => onDeleteFile(file.uri)}
                     />
                   ))}
                 </View>

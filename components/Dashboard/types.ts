@@ -5,6 +5,9 @@ export interface RecentFile {
   page: number;
   totalPages: number;
   viewMode?: "original" | "text";
+  bookmarks?: number[];
+  fontSize?: number;
+  scrollDirection?: "vertical" | "horizontal";
 }
 
 export const DASHBOARD_THEME_COLORS = {
@@ -61,6 +64,7 @@ export interface DashboardProps {
   onSelectFile: (uri: string, name: string) => void;
   onPickNewFile: () => void;
   onClearHistory: () => void;
+  onDeleteFile: (uri: string) => void;
   onToggleTheme: (theme: DashboardThemeType) => void;
   onDeleteNote: (id: string) => void;
   onRestoreComplete: (data: any) => void;

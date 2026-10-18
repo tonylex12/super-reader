@@ -7,12 +7,14 @@ interface RecentFileCardProps {
   file: RecentFile;
   colors: typeof DASHBOARD_THEME_COLORS[DashboardThemeType];
   onOpen: () => void;
+  onDelete: () => void;
 }
 
 export const RecentFileCard = React.memo(({
   file,
   colors,
   onOpen,
+  onDelete,
 }: RecentFileCardProps) => {
   const progress = file.totalPages > 0 ? (file.page / file.totalPages) * 100 : 0;
   
@@ -45,7 +47,19 @@ export const RecentFileCard = React.memo(({
           />
         </View>
       </View>
-      <Feather name="chevron-right" size={20} color={colors.iconColor} className="ml-2" />
+      {file.bookmarks?.length ? (
+        <View className="ml-2 flex-row items-center rounded-full bg-amber-500/10 px-2 py-1">
+          <Feather name="bookmark" size={12} color="#F59E0B" />
+          <Text className="ml-1 text-[10px] font-bold text-amber-500">{file.bookmarks.length}</Text>
+        </View>
+      ) : null}
+      <TouchableOpacity
+        onPress={(event) => { event.stopPropagation(); onDelete(); }}
+        accessibilityLabel={`Eliminar ${file.name}`}
+        className="ml-1 p-2"
+      >
+        <Feather name="more-vertical" size={18} color={colors.textMuted} />
+      </TouchableOpacity>
     </TouchableOpacity>
   );
 });

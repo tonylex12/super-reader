@@ -12,7 +12,8 @@ import {
   LoadingOverlay,
   ErrorOverlay,
   SettingsModal,
-  PageJumpModal
+  PageJumpModal,
+  SearchBar
 } from "./index";
 
 export default function Reader({
@@ -20,21 +21,31 @@ export default function Reader({
   pdfName,
   initialPage,
   initialViewMode,
+  initialBookmarks,
+  initialFontSize,
+  initialScrollDirection,
   theme,
   onBack,
   onPageChange,
+  onReaderStateChange,
   onThemeChange,
   onSaveNote,
 }: ReaderProps) {
   const webViewRef = useRef<WebView>(null);
   const [totalPages, setTotalPages] = useState(0);
+  const totalPagesRef = useRef(0);
   const [currentPage, setCurrentPage] = useState(initialPage || 1);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<"original" | "text">(initialViewMode || "original");
-  const [fontSize, setFontSize] = useState(18);
-  const [scrollDirection, setScrollDirection] = useState<"vertical" | "horizontal">("vertical");
+  const [fontSize, setFontSize] = useState(initialFontSize || 18);
+  const [scrollDirection, setScrollDirection] = useState<"vertical" | "horizontal">(initialScrollDirection || "vertical");
+  const [bookmarks, setBookmarks] = useState<number[]>(initialBookmarks || []);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<number[]>([]);
+  const [searchIndex, setSearchIndex] = useState(0);
   
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPageModalOpen, setIsPageModalOpen] = useState(false);
@@ -106,6 +117,7 @@ export default function Reader({
           break;
         case "pdf-loaded":
           setTotalPages(data.numPages);
+          totalPagesRef.current = data.numPages;
           setLoading(false);
           sendCommand("set-mode", { mode: viewMode });
           sendCommand("set-theme", { theme });
@@ -118,7 +130,12 @@ export default function Reader({
           break;
         case "page-changed":
           setCurrentPage(data.page);
-          onPageChange(data.page, totalPages, viewMode);
+          onPageChange(data.page, totalPagesRef.current, viewMode);
+          break;
+        case "search-results":
+          setSearchResults(data.pages || []);
+          setSearchIndex(0);
+          if (data.pages?.length) sendCommand("go-to-page", { page: data.pages[0], behavior: "auto" });
           break;
         case "error":
           setErrorMsg(data.message);
@@ -161,6 +178,17 @@ export default function Reader({
     }
   }, [scrollDirection]);
 
+  useEffect(() => {
+    if (!loading) onReaderStateChange({ bookmarks, fontSize, scrollDirection });
+  }, [bookmarks, fontSize, scrollDirection]);
+
+  const navigateSearch = (delta: number) => {
+    if (!searchResults.length) return;
+    const next = (searchIndex + delta + searchResults.length) % searchResults.length;
+    setSearchIndex(next);
+    sendCommand("go-to-page", { page: searchResults[next], behavior: "auto" });
+  };
+
   // Navegar páginas paso a paso (botones inferiores)
   const handleNextPage = () => {
     if (currentPage < totalPages) {
@@ -201,9 +229,20 @@ export default function Reader({
         onBack={onBack}
         onToggleViewMode={() => setViewMode(prev => prev === "original" ? "text" : "original")}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSearch={() => setIsSearchOpen(true)}
+        onToggleBookmark={() => setBookmarks(current => current.includes(currentPage) ? current.filter(page => page !== currentPage) : [...current, currentPage].sort((a, b) => a - b))}
+        isBookmarked={bookmarks.includes(currentPage)}
         currentPage={currentPage}
         onSaveNote={onSaveNote}
         theme={theme}
+      />
+
+      <SearchBar
+        visible={isSearchOpen} query={searchQuery} resultIndex={searchIndex} resultCount={searchResults.length}
+        colors={colors} onChangeQuery={setSearchQuery}
+        onSubmit={() => sendCommand("search", { query: searchQuery })}
+        onPrevious={() => navigateSearch(-1)} onNext={() => navigateSearch(1)}
+        onClose={() => { setIsSearchOpen(false); setSearchQuery(""); setSearchResults([]); }}
       />
 
       {/* 2. Contenedor del Visor WebView */}

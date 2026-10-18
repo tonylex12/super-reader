@@ -12,6 +12,9 @@ interface ReaderHeaderProps {
   onBack: () => void;
   onToggleViewMode: () => void;
   onOpenSettings: () => void;
+  onOpenSearch: () => void;
+  onToggleBookmark: () => void;
+  isBookmarked: boolean;
   currentPage: number;
   onSaveNote: (text: string, page: number) => void;
   theme: ThemeType;
@@ -25,6 +28,9 @@ export const ReaderHeader = React.memo(({
   onBack,
   onToggleViewMode,
   onOpenSettings,
+  onOpenSearch,
+  onToggleBookmark,
+  isBookmarked,
   currentPage,
   onSaveNote,
   theme,
@@ -41,6 +47,12 @@ export const ReaderHeader = React.memo(({
     </View>
 
     <View className="flex-row items-center">
+      <TouchableOpacity onPress={onOpenSearch} style={{ backgroundColor: colors.buttonBg }} className="mr-1 p-2 rounded-xl">
+        <Feather name="search" size={20} color={colors.iconColor} />
+      </TouchableOpacity>
+      <TouchableOpacity onPress={onToggleBookmark} style={{ backgroundColor: isBookmarked ? "#F59E0B" : colors.buttonBg }} className="mr-1 p-2 rounded-xl">
+        <Feather name="bookmark" size={20} color={isBookmarked ? "#FFFFFF" : colors.iconColor} />
+      </TouchableOpacity>
       <PomodoroTimer 
         colors={colors} 
         currentPage={currentPage}

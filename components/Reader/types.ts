@@ -60,9 +60,13 @@ export interface ReaderProps {
   pdfName: string;
   initialPage: number;
   initialViewMode: "original" | "text";
+  initialBookmarks?: number[];
+  initialFontSize?: number;
+  initialScrollDirection?: "vertical" | "horizontal";
   theme: ThemeType;
   onBack: () => void;
   onPageChange: (page: number, totalPages: number, viewMode?: "original" | "text") => void;
+  onReaderStateChange: (state: { bookmarks: number[]; fontSize: number; scrollDirection: "vertical" | "horizontal" }) => void;
   onThemeChange: (theme: ThemeType) => void;
   onSaveNote: (text: string, page: number) => void;
 }

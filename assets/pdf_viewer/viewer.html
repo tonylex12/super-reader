@@ -763,6 +763,31 @@
       return cleanParagraphs.join('\n\n');
     }
 
+    function normalizeForSearch(value) {
+      return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+    }
+
+    async function searchDocument(query) {
+      const needle = normalizeForSearch((query || '').trim());
+      if (!pdfDoc || needle.length < 2) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search-results', pages: [] }));
+        return;
+      }
+      const pages = [];
+      for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+        try {
+          let text = pageTextCache[pageNum];
+          if (!text) {
+            const page = await pdfDoc.getPage(pageNum);
+            const content = await page.getTextContent();
+            text = content.items.map(item => item.str || '').join(' ');
+          }
+          if (normalizeForSearch(text).includes(needle)) pages.push(pageNum);
+        } catch (_) {}
+      }
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search-results', pages }));
+    }
+
     // Extraer y mostrar el texto de una página
     async function loadPageText(pageNum) {
       if (!pdfDoc) return;
@@ -1054,6 +1079,9 @@
             break;
           case 'go-to-page':
             goToPage(msg.page, msg.behavior || 'smooth');
+            break;
+          case 'search':
+            searchDocument(msg.query);
             break;
         }
       } catch (err) {
