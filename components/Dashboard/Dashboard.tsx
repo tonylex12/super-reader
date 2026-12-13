@@ -1,17 +1,16 @@
-import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, TextInput } from "react-native";
+import React, { useMemo, useState } from "react";
+import { FlatList, View, Text, TouchableOpacity, TextInput } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { DashboardProps, DASHBOARD_THEME_COLORS } from "./types";
-import {
-  DashboardHeader,
-  ContinueReadingBanner,
-  WelcomeBanner,
-  RecentFileCard,
-  EmptyHistoryState,
-  NotesList
-} from "./index";
+import { DashboardHeader, ReadingBanner, RecentFileCard, NotesList } from "./index";
+
+function normalize(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
 
 export default function Dashboard({
   recentFiles,
@@ -29,135 +28,162 @@ export default function Dashboard({
   const colors = DASHBOARD_THEME_COLORS[theme];
   const [activeTab, setActiveTab] = useState<"history" | "notes">("history");
   const [query, setQuery] = useState("");
-  const visibleFiles = recentFiles.filter(file => file.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const [markedOnly, setMarkedOnly] = useState(false);
+  const needle = normalize(query.trim());
+  const visibleFiles = useMemo(
+    () =>
+      recentFiles.filter(
+        (file) =>
+          (!markedOnly || file.bookmarks?.length) && (!needle || normalize(file.name).includes(needle)),
+      ),
+    [recentFiles, needle, markedOnly],
+  );
+  const latest = recentFiles[0];
+  const contentStyle = { paddingTop: 18, paddingBottom: insets.bottom + 24 };
+  const reset = () => {
+    setQuery("");
+    setMarkedOnly(false);
+  };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      {/* 1. Cabecera (Logotipo y tema rápido) */}
-      <DashboardHeader
-        theme={theme}
-        colors={colors}
-        insets={insets}
-        onToggleTheme={onToggleTheme}
-      />
-
-      {/* 2. Barra de Pestañas (Tabs) */}
-      <View style={{ borderColor: colors.cardBorder }} className="flex-row border-b px-6 bg-slate-200/5">
-        <TouchableOpacity
-          onPress={() => setActiveTab("history")}
-          className="flex-1 py-3 items-center"
-          style={{ 
-            borderBottomWidth: activeTab === "history" ? 3 : 0, 
-            borderBottomColor: colors.accent 
-          }}
-        >
-          <Text 
-            style={{ color: activeTab === "history" ? colors.text : colors.textMuted }} 
-            className="font-bold text-sm"
-          >
-            Historial
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          onPress={() => setActiveTab("notes")}
-          className="flex-1 py-3 items-center"
-          style={{ 
-            borderBottomWidth: activeTab === "notes" ? 3 : 0, 
-            borderBottomColor: colors.accent 
-          }}
-        >
-          <Text 
-            style={{ color: activeTab === "notes" ? colors.text : colors.textMuted }} 
-            className="font-bold text-sm"
-          >
-            Mis Notas ({notes.length})
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: Math.max(insets.bottom + 24, 24) }} className="flex-1">
+    <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
+      <View className="w-full max-w-2xl flex-1 self-center px-4">
+        <DashboardHeader
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          hasFiles={!!latest || activeTab === "notes"}
+          onPickNewFile={onPickNewFile}
+        />
+        <View style={{ backgroundColor: colors.cardBorder }} className="flex-row rounded-2xl p-1">
+          {(["history", "notes"] as const).map((tab) => {
+            const active = activeTab === tab;
+            const tint = active ? colors.accent : colors.textMuted;
+            return (
+              <TouchableOpacity
+                key={tab}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setActiveTab(tab)}
+                style={{ backgroundColor: active ? colors.cardBg : "transparent" }}
+                className="min-h-11 flex-1 flex-row items-center justify-center gap-2 rounded-xl"
+              >
+                <Feather name={tab === "history" ? "book" : "edit-3"} size={16} color={tint} />
+                <Text style={{ color: tint }} className="font-semibold">
+                  {tab === "history" ? "Biblioteca" : `Notas · ${notes.length}`}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
         {activeTab === "history" ? (
-          <>
-            {/* Banner de reanudación rápida "Continuar leyendo" */}
-            {recentFiles.length > 0 && (
-              <ContinueReadingBanner
-                file={recentFiles[0]}
+          <FlatList
+            data={visibleFiles}
+            keyExtractor={(file) => file.uri}
+            contentContainerStyle={contentStyle}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            ListHeaderComponent={
+              <>
+                {(!latest || (!query && !markedOnly)) && (
+                  <ReadingBanner
+                    file={latest}
+                    colors={colors}
+                    onPress={latest ? () => onSelectFile(latest.uri, latest.name) : onPickNewFile}
+                  />
+                )}
+                {!!latest && (
+                  <>
+                    <View className="mb-3 flex-row items-center gap-2">
+                      <View
+                        style={{ backgroundColor: colors.cardBg, borderColor: colors.cardBorder }}
+                        className="min-h-12 flex-1 flex-row items-center rounded-2xl border pl-3"
+                      >
+                        <Feather name="search" size={18} color={colors.textMuted} />
+                        <TextInput
+                          value={query}
+                          onChangeText={setQuery}
+                          placeholder="Buscar un PDF"
+                          accessibilityLabel="Buscar en la biblioteca"
+                          placeholderTextColor={colors.textMuted}
+                          style={{ color: colors.text }}
+                          className="flex-1 px-2 py-3"
+                          returnKeyType="search"
+                        />
+                        {!!query && (
+                          <TouchableOpacity
+                            accessibilityLabel="Borrar búsqueda"
+                            onPress={() => setQuery("")}
+                            className="p-3"
+                          >
+                            <Feather name="x" size={18} color={colors.textMuted} />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      <TouchableOpacity
+                        accessibilityLabel="Solo archivos con marcadores"
+                        accessibilityState={{ selected: markedOnly }}
+                        onPress={() => setMarkedOnly(!markedOnly)}
+                        style={{
+                          backgroundColor: markedOnly ? colors.hero : colors.cardBg,
+                          borderColor: colors.cardBorder,
+                        }}
+                        className="h-12 w-12 items-center justify-center rounded-2xl border"
+                      >
+                        <Feather name="bookmark" size={19} color={markedOnly ? "white" : colors.iconColor} />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={{ color: colors.text }} className="mb-3 text-lg font-bold">
+                      {needle ? "Resultados" : markedOnly ? "Con marcadores" : "Recientes"} ·{" "}
+                      {visibleFiles.length}
+                    </Text>
+                  </>
+                )}
+              </>
+            }
+            renderItem={({ item }) => (
+              <RecentFileCard
+                file={item}
                 colors={colors}
-                onResume={() => onSelectFile(recentFiles[0].uri, recentFiles[0].name)}
+                onOpen={() => onSelectFile(item.uri, item.name)}
+                onDelete={() => onDeleteFile(item.uri)}
               />
             )}
-
-            {/* Banner informativo de bienvenida con botón de carga */}
-            <WelcomeBanner
-              colors={colors}
-              onPickFile={onPickNewFile}
-            />
-
-            {recentFiles.length > 2 && (
-              <View style={{ backgroundColor: colors.cardBg, borderColor: colors.cardBorder }} className="mb-6 flex-row items-center rounded-2xl border px-4">
-                <Feather name="search" size={18} color={colors.textMuted} />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Buscar en tu biblioteca"
-                  placeholderTextColor={colors.textMuted}
-                  style={{ color: colors.text }}
-                  className="flex-1 py-3.5 pl-3 text-sm"
-                  returnKeyType="search"
-                />
-                {query.length > 0 && <TouchableOpacity onPress={() => setQuery("")}><Feather name="x" size={18} color={colors.textMuted} /></TouchableOpacity>}
-              </View>
-            )}
-
-            {/* Sección de Historial */}
-            <View className="flex-1">
-              <View className="flex-row items-center justify-between mb-4">
-                <Text style={{ color: colors.text }} className="font-bold text-lg">
-                  Leídos Recientemente
-                </Text>
-                {recentFiles.length > 0 && (
-                  <TouchableOpacity
-                    onPress={onClearHistory}
-                    className="flex-row items-center"
-                  >
-                    <Feather name="trash-2" size={14} color="#EF4444" className="mr-1" />
-                    <Text className="text-red-500 text-xs font-semibold">
-                      Limpiar historial
+            ListEmptyComponent={
+              latest ? (
+                <View className="items-center py-8">
+                  <Text style={{ color: colors.text }} className="text-base font-semibold">
+                    No hay coincidencias
+                  </Text>
+                  <TouchableOpacity onPress={reset} className="p-4">
+                    <Text style={{ color: colors.accent }} className="font-bold">
+                      Ver todos los PDF
                     </Text>
                   </TouchableOpacity>
-                )}
-              </View>
-
-              {visibleFiles.length === 0 ? (
-                /* Estado vacío */
-                <EmptyHistoryState colors={colors} />
-              ) : (
-                /* Lista de historial */
-                <View>
-                  {visibleFiles.map((file) => (
-                    <RecentFileCard
-                      key={file.uri}
-                      file={file}
-                      colors={colors}
-                      onOpen={() => onSelectFile(file.uri, file.name)}
-                      onDelete={() => onDeleteFile(file.uri)}
-                    />
-                  ))}
                 </View>
-              )}
-            </View>
-          </>
+              ) : undefined
+            }
+            ListFooterComponent={
+              latest && !needle && !markedOnly ? (
+                <TouchableOpacity onPress={onClearHistory} className="self-center p-4">
+                  <Text style={{ color: colors.textMuted }}>Limpiar historial</Text>
+                </TouchableOpacity>
+              ) : undefined
+            }
+          />
         ) : (
-          /* Pestaña de Notas y Copias de Seguridad */
           <NotesList
             notes={notes}
             theme={theme}
             onDeleteNote={onDeleteNote}
-            onRestoreComplete={onRestoreComplete}
+            bottom={insets.bottom}
+            onRestoreComplete={(data) => {
+              reset();
+              onRestoreComplete(data);
+            }}
           />
         )}
-      </ScrollView>
+      </View>
     </View>
   );
 }

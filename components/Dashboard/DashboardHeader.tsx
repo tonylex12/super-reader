@@ -1,53 +1,79 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { DASHBOARD_THEME_COLORS, DashboardThemeType } from "./types";
+import { DASHBOARD_THEME_COLORS, DashboardProps } from "./types";
 
-interface DashboardHeaderProps {
-  theme: DashboardThemeType;
-  colors: typeof DASHBOARD_THEME_COLORS[DashboardThemeType];
-  insets: { top: number };
-  onToggleTheme: (theme: DashboardThemeType) => void;
-}
+const themes = [
+  ["light", "Claro", "sun"],
+  ["dark", "Oscuro", "moon"],
+  ["sepia", "Sepia", "coffee"],
+  ["forest", "Bosque", "feather"],
+] as const;
 
-export const DashboardHeader = React.memo(({
+export function DashboardHeader({
   theme,
-  colors,
-  insets,
   onToggleTheme,
-}: DashboardHeaderProps) => (
-  <View style={{ borderColor: colors.headerBorder, paddingTop: Math.max(insets.top, 16) }} className="border-b px-6 pb-4 flex-row items-center justify-between">
-    <View className="flex-row items-center">
-      <Feather name="book-open" size={28} color={colors.iconColor} className="mr-3" />
-      <Text style={{ color: colors.text }} className="font-bold text-2xl tracking-tight">
-        SuperReader
-      </Text>
-    </View>
-    
-    {/* Selector rápido de temas */}
-    <View className="flex-row rounded-full bg-slate-200/10 p-1">
-      {(["light", "dark", "sepia", "forest"] as const).map((t) => (
-        <TouchableOpacity
-          key={t}
-          onPress={() => onToggleTheme(t)}
-          style={{ backgroundColor: theme === t ? 'rgba(255,255,255,0.15)' : 'transparent' }}
-          className="h-8 w-8 items-center justify-center rounded-full"
+  onPickNewFile,
+  hasFiles,
+}: Pick<DashboardProps, "theme" | "onToggleTheme" | "onPickNewFile"> & { hasFiles: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const colors = DASHBOARD_THEME_COLORS[theme];
+  return (
+    <>
+      <View className="flex-row items-center gap-2 py-3">
+        <Feather name="book-open" size={24} color={colors.accent} />
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ color: colors.text }}
+          className="flex-1 text-xl font-bold tracking-tight"
         >
-          <Feather
-            name={
-              t === "light"
-                ? "sun"
-                : t === "dark"
-                ? "moon"
-                : t === "sepia"
-                ? "coffee"
-                : "eye"
-            }
-            size={16}
-            color={theme === t ? colors.iconColor : "#94A3B8"}
-          />
+          SuperReader
+        </Text>
+        <TouchableOpacity
+          accessibilityLabel="Tema de lectura"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          className="h-11 w-11 items-center justify-center rounded-full"
+          style={{ backgroundColor: colors.cardBg }}
+        >
+          <Feather name={themes.find(([id]) => id === theme)?.[2]} size={20} color={colors.text} />
         </TouchableOpacity>
-      ))}
-    </View>
-  </View>
-));
+        {hasFiles && (
+          <TouchableOpacity
+            onPress={onPickNewFile}
+            style={{ backgroundColor: colors.hero }}
+            className="min-h-11 flex-row items-center gap-1 rounded-full px-3"
+          >
+            <Feather name="plus" size={17} color="white" />
+            <Text className="text-sm font-bold text-white">Abrir PDF</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+      {expanded && (
+        <View className="mb-3 flex-row gap-1">
+          {themes.map(([id, label, icon]) => (
+            <TouchableOpacity
+              key={id}
+              accessibilityState={{ selected: theme === id }}
+              onPress={() => {
+                onToggleTheme(id);
+                setExpanded(false);
+              }}
+              style={{
+                backgroundColor: DASHBOARD_THEME_COLORS[id].bg,
+                borderColor: theme === id ? colors.accent : colors.cardBorder,
+              }}
+              className="flex-1 items-center gap-1 rounded-xl border py-2"
+            >
+              <Feather name={icon} size={18} color={DASHBOARD_THEME_COLORS[id].text} />
+              <Text style={{ color: DASHBOARD_THEME_COLORS[id].text }} className="text-xs font-semibold">
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+    </>
+  );
+}

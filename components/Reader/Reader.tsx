@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { View, BackHandler } from "react-native";
 import { WebView } from "react-native-webview";
 import * as FileSystem from "expo-file-system/legacy";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ReaderProps, THEME_COLORS } from "./types";
+import { ReadingNoteModal } from "../Notes";
 import { useReaderHtml } from "./useReaderHtml";
 import {
   ReaderHeader,
@@ -13,7 +14,7 @@ import {
   ErrorOverlay,
   SettingsModal,
   PageJumpModal,
-  SearchBar
+  SearchBar,
 } from "./index";
 
 export default function Reader({
@@ -31,7 +32,7 @@ export default function Reader({
   onThemeChange,
   onSaveNote,
 }: ReaderProps) {
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<unknown>>(null);
   const [totalPages, setTotalPages] = useState(0);
   const totalPagesRef = useRef(0);
   const [currentPage, setCurrentPage] = useState(initialPage || 1);
@@ -40,13 +41,39 @@ export default function Reader({
 
   const [viewMode, setViewMode] = useState<"original" | "text">(initialViewMode || "original");
   const [fontSize, setFontSize] = useState(initialFontSize || 18);
-  const [scrollDirection, setScrollDirection] = useState<"vertical" | "horizontal">(initialScrollDirection || "vertical");
+  const [scrollDirection, setScrollDirection] = useState<"vertical" | "horizontal">(
+    initialScrollDirection || "vertical",
+  );
   const [bookmarks, setBookmarks] = useState<number[]>(initialBookmarks || []);
+  const [notePage, setNotePage] = useState<number | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<number[]>([]);
+  const searchId = useRef(0);
+  const [searchStatus, setSearchStatus] = useState<"idle" | "busy" | "done">("idle");
+  const resetSearch = (value: string) => {
+    if (searchStatus === "busy") sendCommand("cancel-search", {});
+    searchId.current++;
+    setSearchQuery(value);
+    setSearchResults([]);
+    setSearchStatus("idle");
+  };
+  const closeSearch = () => {
+    resetSearch("");
+    setIsSearchOpen(false);
+  };
+
+  useEffect(() => {
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (isSearchOpen) closeSearch();
+      else onBack();
+      return true;
+    });
+    return () => listener.remove();
+  }, [isSearchOpen, searchStatus, onBack]);
+
   const [searchIndex, setSearchIndex] = useState(0);
-  
+
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPageModalOpen, setIsPageModalOpen] = useState(false);
   const [inputPage, setInputPage] = useState("");
@@ -56,7 +83,7 @@ export default function Reader({
 
   // Ruta del archivo HTML local copiado en el Document Directory
   const viewerUrl = `${FileSystem.documentDirectory}pdf_viewer/viewer.html`;
-  
+
   // Utilizar Hook personalizado para aislar lectura de archivos HTML (SRP)
   const { htmlContent, errorMsg: htmlError } = useReaderHtml(viewerUrl);
 
@@ -64,6 +91,7 @@ export default function Reader({
   useEffect(() => {
     if (htmlError) {
       setErrorMsg(htmlError);
+      setLoading(false);
     }
   }, [htmlError]);
 
@@ -85,10 +113,10 @@ export default function Reader({
     try {
       setLoading(true);
       setErrorMsg(null);
-      
+
       const tempPdfUri = `${FileSystem.documentDirectory}pdf_viewer/temp_active.pdf`;
       const fileInfo = await FileSystem.getInfoAsync(tempPdfUri);
-      
+
       if (fileInfo.exists) {
         await FileSystem.deleteAsync(tempPdfUri, { idempotent: true });
       }
@@ -110,7 +138,7 @@ export default function Reader({
   const handleWebViewMessage = (event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      
+
       switch (data.type) {
         case "ready":
           loadPdfIntoWebView();
@@ -123,16 +151,22 @@ export default function Reader({
           sendCommand("set-theme", { theme });
           sendCommand("set-font-size", { fontSize });
           sendCommand("set-scroll-direction", { direction: scrollDirection });
-          if (initialPage > 1) {
-            sendCommand("go-to-page", { page: initialPage, behavior: "auto" });
+          // Los saltos también notifican la página y guardan el progreso.
+          const startPage = Math.min(data.numPages, Math.max(1, initialPage || 1));
+          setCurrentPage(startPage);
+          if (startPage > 1) {
+            sendCommand("go-to-page", { page: startPage, behavior: "auto" });
+          } else {
+            onPageChange(1, data.numPages, viewMode);
           }
-          onPageChange(initialPage || 1, data.numPages, viewMode);
           break;
         case "page-changed":
           setCurrentPage(data.page);
           onPageChange(data.page, totalPagesRef.current, viewMode);
           break;
         case "search-results":
+          if (data.id !== searchId.current) break;
+          setSearchStatus("done");
           setSearchResults(data.pages || []);
           setSearchIndex(0);
           if (data.pages?.length) sendCommand("go-to-page", { page: data.pages[0], behavior: "auto" });
@@ -149,7 +183,7 @@ export default function Reader({
 
   // Efecto secundario: Enlace reactivo al cambiar de modo de vista
   useEffect(() => {
-    if (!loading) {
+    if (!loading && !errorMsg) {
       sendCommand("set-mode", { mode: viewMode });
       // Forzar salto instantáneo a la página actual en el nuevo modo para evitar desfase de altura
       sendCommand("go-to-page", { page: currentPage, behavior: "auto" });
@@ -179,7 +213,7 @@ export default function Reader({
   }, [scrollDirection]);
 
   useEffect(() => {
-    if (!loading) onReaderStateChange({ bookmarks, fontSize, scrollDirection });
+    if (!loading && !errorMsg) onReaderStateChange({ bookmarks, fontSize, scrollDirection });
   }, [bookmarks, fontSize, scrollDirection]);
 
   const navigateSearch = (delta: number) => {
@@ -207,8 +241,7 @@ export default function Reader({
   };
 
   // Confirmar salto manual de página desde el modal centrado
-  const handleConfirmPageJump = () => {
-    const num = parseInt(inputPage, 10);
+  const handleConfirmPageJump = (num = Number.parseInt(inputPage, 10)) => {
     if (!isNaN(num)) {
       const targetPage = Math.max(1, Math.min(totalPages, num));
       setCurrentPage(targetPage);
@@ -227,28 +260,55 @@ export default function Reader({
         colors={colors}
         insets={insets}
         onBack={onBack}
-        onToggleViewMode={() => setViewMode(prev => prev === "original" ? "text" : "original")}
+        onToggleViewMode={() => setViewMode((prev) => (prev === "original" ? "text" : "original"))}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenNote={() => setNotePage(currentPage)}
         onOpenSearch={() => setIsSearchOpen(true)}
-        onToggleBookmark={() => setBookmarks(current => current.includes(currentPage) ? current.filter(page => page !== currentPage) : [...current, currentPage].sort((a, b) => a - b))}
+        onToggleBookmark={() =>
+          setBookmarks((current) =>
+            current.includes(currentPage)
+              ? current.filter((page) => page !== currentPage)
+              : [...current, currentPage].sort((a, b) => a - b),
+          )
+        }
         isBookmarked={bookmarks.includes(currentPage)}
         currentPage={currentPage}
         onSaveNote={onSaveNote}
         theme={theme}
       />
 
+      <ReadingNoteModal
+        visible={notePage !== null}
+        pdfName={pdfName}
+        page={notePage ?? currentPage}
+        theme={theme}
+        onClose={() => setNotePage(null)}
+        onSave={(text) => onSaveNote(text, notePage ?? currentPage)}
+      />
+
       <SearchBar
-        visible={isSearchOpen} query={searchQuery} resultIndex={searchIndex} resultCount={searchResults.length}
-        colors={colors} onChangeQuery={setSearchQuery}
-        onSubmit={() => sendCommand("search", { query: searchQuery })}
-        onPrevious={() => navigateSearch(-1)} onNext={() => navigateSearch(1)}
-        onClose={() => { setIsSearchOpen(false); setSearchQuery(""); setSearchResults([]); }}
+        visible={isSearchOpen}
+        query={searchQuery}
+        resultIndex={searchIndex}
+        resultCount={searchResults.length}
+        colors={colors}
+        onChangeQuery={resetSearch}
+        status={searchStatus}
+        onSubmit={() => {
+          if (loading || errorMsg || searchQuery.trim().length < 2 || searchStatus === "busy") return;
+          setSearchStatus("busy");
+          setSearchResults([]);
+          sendCommand("search", { query: searchQuery, id: ++searchId.current });
+        }}
+        onPrevious={() => navigateSearch(-1)}
+        onNext={() => navigateSearch(1)}
+        onClose={closeSearch}
       />
 
       {/* 2. Contenedor del Visor WebView */}
       <View className="flex-1 relative">
         {htmlContent && (
-          <WebView
+          <WebView<unknown>
             ref={webViewRef}
             source={webViewSource}
             originWhitelist={["*"]}
@@ -257,13 +317,12 @@ export default function Reader({
             allowUniversalAccessFromFileURLs={true}
             javaScriptEnabled={true}
             onMessage={handleWebViewMessage}
-            className="flex-1 bg-transparent"
-            style={{ backgroundColor: "transparent" }}
+            style={{ flex: 1, backgroundColor: "transparent" }}
           />
         )}
 
         {/* Pantalla de carga asíncrona */}
-        <LoadingOverlay visible={loading} />
+        <LoadingOverlay visible={loading} colors={colors} />
 
         {/* Pantalla de visualización de errores */}
         <ErrorOverlay errorMsg={errorMsg} onBack={onBack} />
@@ -304,6 +363,7 @@ export default function Reader({
         visible={isPageModalOpen}
         currentPage={currentPage}
         totalPages={totalPages}
+        bookmarks={bookmarks}
         inputPage={inputPage}
         colors={colors}
         setInputPage={setInputPage}

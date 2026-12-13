@@ -193,6 +193,8 @@ export const PomodoroTimer = React.memo(({
   return (
     <View className="flex-row items-center">
       <TouchableOpacity
+        accessibilityLabel={`Temporizador Pomodoro, ${formatTime(secondsLeft)}`}
+        hitSlop={6}
         onPress={isPaused ? handlePausedPress : handlePress}
         style={{ 
           backgroundColor: isRunning ? colors.accent : colors.buttonBg,

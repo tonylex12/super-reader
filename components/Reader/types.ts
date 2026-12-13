@@ -6,7 +6,7 @@ export const THEME_COLORS = {
     text: "#1E293B",        // slate-800
     textMuted: "#64748B",   // slate-500
     border: "#E2E8F0",      // slate-200
-    accent: "#2563EB",      // blue-600
+    accent: "#106960",      // blue-600
     accentText: "#FFFFFF",
     buttonBg: "#F1F5F9",    // slate-100
     sheetBg: "#F8FAFC",     // slate-50
@@ -17,9 +17,9 @@ export const THEME_COLORS = {
     headerBg: "#0A0A0A",    // neutral-950
     headerBorder: "#262626",// neutral-800
     text: "#E2E8F0",        // neutral-200
-    textMuted: "#737373",   // neutral-500
+    textMuted: "#ACB7B8",   // neutral-500
     border: "#262626",      // neutral-800
-    accent: "#2563EB",      // blue-600
+    accent: "#106960",      // blue-600
     accentText: "#FFFFFF",
     buttonBg: "#171717",    // neutral-900
     sheetBg: "#171717",     // neutral-900

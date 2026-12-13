@@ -12,44 +12,48 @@ export interface RecentFile {
 
 export const DASHBOARD_THEME_COLORS = {
   light: {
-    bg: "#F8FAFC",          // slate-50
-    cardBg: "#FFFFFF",      // white
-    cardBorder: "#E2E8F0",  // slate-200
-    text: "#1E293B",        // slate-800
-    textMuted: "#64748B",   // slate-500
-    accent: "#2563EB",      // blue-600
-    iconColor: "#475569",   // slate-600
-    headerBorder: "#E2E8F0" // slate-200
+    bg: "#F3F7F6",
+    cardBg: "#FFFFFF",
+    cardBorder: "#E2E8F0",
+    text: "#1E293B",
+    textMuted: "#566A70",
+    accent: "#106960",
+    hero: "#104D49",
+    iconColor: "#475569",
+    headerBorder: "#E2E8F0",
   },
   dark: {
-    bg: "#0A0A0A",          // neutral-950
-    cardBg: "#171717",      // neutral-900
-    cardBorder: "#262626",  // neutral-800
-    text: "#E2E8F0",        // neutral-200
-    textMuted: "#737373",   // neutral-500
-    accent: "#2563EB",      // blue-600
-    iconColor: "#A3A3A3",   // neutral-400
-    headerBorder: "#262626" // neutral-800
+    bg: "#0A0A0A",
+    cardBg: "#171717",
+    cardBorder: "#262626",
+    text: "#E2E8F0",
+    textMuted: "#ACB7B8",
+    accent: "#79DCCD",
+    hero: "#154F50",
+    iconColor: "#A3A3A3",
+    headerBorder: "#262626",
   },
   sepia: {
-    bg: "#F4ECD8",          // sepia-bg
-    cardBg: "#ECE2C8",      // sepia card
-    cardBorder: "#DCD0B4",  // sepia border
-    text: "#4A3728",        // sepia text
-    textMuted: "#7A6250",   // sepia muted
-    accent: "#8B6B4F",      // sepia accent
-    iconColor: "#4A3728",   // sepia icon
-    headerBorder: "#DCD0B4" // sepia border
+    bg: "#F4ECD8",
+    cardBg: "#ECE2C8",
+    cardBorder: "#DCD0B4",
+    text: "#4A3728",
+    textMuted: "#7A6250",
+    accent: "#805032",
+    hero: "#67422C",
+    iconColor: "#4A3728",
+    headerBorder: "#DCD0B4",
   },
   forest: {
-    bg: "#14241C",          // forest-bg
-    cardBg: "#0E1B15",      // forest card
-    cardBorder: "#1C362A",  // forest border
-    text: "#E6EFE9",        // forest text
-    textMuted: "#9CB3A6",   // forest muted
-    accent: "#2D5A43",      // forest accent
-    iconColor: "#E6EFE9",   // forest icon
-    headerBorder: "#1C362A" // forest border
+    bg: "#14241C",
+    cardBg: "#0E1B15",
+    cardBorder: "#1C362A",
+    text: "#E6EFE9",
+    textMuted: "#9CB3A6",
+    accent: "#9AD7AD",
+    hero: "#225840",
+    iconColor: "#E6EFE9",
+    headerBorder: "#1C362A",
   },
 } as const;
 

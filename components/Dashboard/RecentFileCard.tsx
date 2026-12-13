@@ -5,42 +5,36 @@ import { DASHBOARD_THEME_COLORS, DashboardThemeType, RecentFile } from "./types"
 
 interface RecentFileCardProps {
   file: RecentFile;
-  colors: typeof DASHBOARD_THEME_COLORS[DashboardThemeType];
+  colors: (typeof DASHBOARD_THEME_COLORS)[DashboardThemeType];
   onOpen: () => void;
   onDelete: () => void;
 }
 
-export const RecentFileCard = React.memo(({
-  file,
-  colors,
-  onOpen,
-  onDelete,
-}: RecentFileCardProps) => {
+export const RecentFileCard = React.memo(({ file, colors, onOpen, onDelete }: RecentFileCardProps) => {
   const progress = file.totalPages > 0 ? (file.page / file.totalPages) * 100 : 0;
-  
+
   return (
     <TouchableOpacity
       onPress={onOpen}
       activeOpacity={0.7}
       style={{ backgroundColor: colors.cardBg, borderColor: colors.cardBorder }}
-      className="mb-4 flex-row items-center rounded-2xl border p-4"
+      className="mb-3 flex-row items-center rounded-2xl border py-4 pl-3"
     >
-      <View className="mr-4 rounded-xl bg-blue-100/10 p-3">
-        <Feather name="file-text" size={24} color={colors.iconColor} />
+      <View style={{ backgroundColor: colors.bg }} className="mr-3 rounded-xl p-3">
+        <Feather name="file-text" size={24} color={colors.accent} />
       </View>
       <View className="flex-1">
-        <Text
-          numberOfLines={1}
-          style={{ color: colors.text }}
-          className="font-semibold text-base"
-        >
-          {file.name}
+        <Text numberOfLines={2} style={{ color: colors.text }} className="font-semibold text-base">
+          {file.name.replace(/\.pdf$/i, "")}
         </Text>
         <Text style={{ color: colors.textMuted }} className="mt-1 text-xs">
-          Página {file.page} de {file.totalPages} (Abierto el {new Date(file.lastOpened).toLocaleDateString()})
+          Pág. {file.page} de {file.totalPages} · {Math.floor(progress)}%
         </Text>
         {/* Barra de progreso de lectura */}
-        <View className="mt-3 h-1.5 w-full rounded-full bg-slate-200/20 overflow-hidden">
+        <View
+          style={{ backgroundColor: colors.cardBorder }}
+          className="mt-3 h-1 w-full rounded-full overflow-hidden"
+        >
           <View
             style={{ width: `${progress}%`, backgroundColor: colors.accent }}
             className="h-full rounded-full"
@@ -54,11 +48,14 @@ export const RecentFileCard = React.memo(({
         </View>
       ) : null}
       <TouchableOpacity
-        onPress={(event) => { event.stopPropagation(); onDelete(); }}
+        onPress={(event) => {
+          event.stopPropagation();
+          onDelete();
+        }}
         accessibilityLabel={`Eliminar ${file.name}`}
-        className="ml-1 p-2"
+        className="h-11 w-11 items-center justify-center"
       >
-        <Feather name="more-vertical" size={18} color={colors.textMuted} />
+        <Feather name="trash-2" size={18} color={colors.textMuted} />
       </TouchableOpacity>
     </TouchableOpacity>
   );

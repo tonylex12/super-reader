@@ -62,7 +62,7 @@ export const ReadingNoteModal = React.memo(({
               <View className="flex-row items-center">
                 <Feather name="edit-3" size={20} color={colors.accent} className="mr-2" />
                 <Text style={{ color: colors.text }} className="font-bold text-lg">
-                  Reflexión de Lectura
+                  Nueva nota
                 </Text>
               </View>
               <TouchableOpacity
@@ -80,7 +80,7 @@ export const ReadingNoteModal = React.memo(({
                 Documento: {pdfName}
               </Text>
               <Text style={{ color: colors.textMuted }} className="text-[10px]">
-                Completado en Página: {page}
+                Página {page}
               </Text>
             </View>
 
@@ -90,7 +90,7 @@ export const ReadingNoteModal = React.memo(({
               numberOfLines={5}
               value={noteText}
               onChangeText={setNoteText}
-              placeholder="¿Qué aprendiste en esta sesión de lectura? Escribe aquí tus notas, reflexiones o ideas principales..."
+              placeholder="Escribe una idea o una cita de esta página…"
               placeholderTextColor={colors.textMuted}
               autoFocus={true}
               style={{

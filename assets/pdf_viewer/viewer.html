@@ -452,6 +452,9 @@
       const originalView = document.getElementById('original-view');
       const textView = document.getElementById('text-view');
 
+      searchVersion++;
+      searchCache.clear();
+
       // Limpiar vistas existentes
       originalView.innerHTML = '';
       textView.innerHTML = '';
@@ -763,29 +766,168 @@
       return cleanParagraphs.join('\n\n');
     }
 
+    // Algunas capas ya llegan mezcladas en un único bloque, sin coordenadas por letra.
+    // Solo corregir líneas completas de cadenas verificables ("s so om mb br ra a").
+    function recoverInterleavedLine(raw) {
+      const tokens = raw.trim().split(/\s+/);
+      if (tokens.length < 5 || !tokens.every(t => /^[\p{L}]{1,2}$/u.test(t))) return null;
+      const words = [];
+      let links = 0;
+      for (let i = 0; i < tokens.length;) {
+        let word = tokens[i++];
+        if (word.length === 2 && tokens[i]?.length === 1 && word === tokens[i] + tokens[i + 1]) {
+          i += 2;
+        } else {
+          if (word.length !== 1) return null;
+          const start = i;
+          while (tokens[i]?.length === 2 && tokens[i][0] === word[word.length - 1]) {
+            word += tokens[i++][1];
+            links++;
+          }
+          if (i === start || tokens[i++] !== word[word.length - 1]) return null;
+        }
+        words.push(word);
+      }
+      return links >= 3 ? words.join(' ') : null;
+    }
+
+    function reconstructLine(items) {
+      const raw = items.map(item => item.str).join(' ').trim();
+      const recovered = recoverInterleavedLine(raw);
+      if (recovered) return recovered;
+      let line = '';
+      let right = -Infinity;
+      let previous = null;
+      let space = false;
+      for (const item of items) {
+        if (!item.str.trim()) {
+          space = true;
+          continue;
+        }
+        const x = item.transform[4];
+        const end = x + item.width;
+        const size = item.height || Math.abs(item.transform[3]) || 12;
+        if (!Number.isFinite(end) || item.width <= 0 || item.dir === 'rtl') return raw;
+        const text = item.str.trim();
+        const gap = x - right;
+        let skip = 0;
+        if (previous && gap < 0) {
+          const prev = previous.str.trim();
+          const offset = x - previous.transform[4];
+          // Comparar posiciones relativas al ancho del glifo, incluso en fuentes estrechas.
+          const advance = previous.width / prev.length;
+          const tolerance = Math.min(size * 0.16, advance * 0.45);
+          const start = Math.round(offset / advance);
+          if (Math.abs(offset - start * advance) <= tolerance && start < prev.length) {
+            const overlap = Math.min(prev.length - start, text.length);
+            if (prev.slice(start, start + overlap) === text.slice(0, overlap)) {
+              if (end <= right + tolerance && overlap === text.length) continue;
+              skip = overlap;
+            }
+          }
+        }
+        if (line && !skip && (space || gap > size * 0.14 || /\s$/.test(previous.str) || /^\s/.test(item.str))) {
+          line += ' ';
+        }
+        space = false;
+        line += text.slice(skip);
+        previous = item;
+        right = end;
+      }
+      return line.trim();
+    }
+
+    function reconstructPage(items) {
+      // Algoritmo optimizado de agrupación de texto para mantener líneas y párrafos
+      const lines = {};
+      for (const item of items) {
+        if (!item.str) continue;
+        const y = Math.round(item.transform[5] / 8) * 8; // agrupar en saltos de 8px
+        if (!lines[y]) lines[y] = [];
+        lines[y].push(item);
+      }
+
+      const sortedY = Object.keys(lines).filter(y => lines[y].some(item => item.str.trim())).map(Number).sort((a, b) => b - a);
+
+      // Calcular el espaciado de línea típico de la página para adaptar los saltos de párrafo
+      const gaps = [];
+      for (let i = 1; i < sortedY.length; i++) {
+        gaps.push(Math.abs(sortedY[i] - sortedY[i-1]));
+      }
+      const typicalGaps = gaps.filter(g => g >= 8 && g <= 35);
+      const avgGap = typicalGaps.length > 0
+        ? typicalGaps.reduce((sum, g) => sum + g, 0) / typicalGaps.length
+        : 15;
+
+      let reconstructedText = "";
+      let lastY = null;
+      let lastLineText = "";
+
+      for (const y of sortedY) {
+        const lineItems = lines[y].sort((a, b) => a.transform[4] - b.transform[4]);
+
+        const lineStr = reconstructLine(lineItems);
+        if (!lineStr) continue;
+
+        if (reconstructedText === "") {
+          reconstructedText = lineStr;
+        } else {
+          const prevLine = lastLineText || "";
+          const endsWithPunctuation = /[.?!:]["']?$/.test(prevLine.trim());
+          const yGap = lastY !== null ? Math.abs(lastY - y) : 0;
+
+          // Umbrales adaptativos basados en el diseño de la página
+          const isParagraphBreak = (endsWithPunctuation && yGap > avgGap * 1.3) || (yGap > avgGap * 2.2);
+
+          if (isParagraphBreak) {
+            reconstructedText += "\n\n" + lineStr;
+          } else {
+            // Si la línea anterior termina con un guión de separación silábica, lo removemos y unimos directamente
+            if (prevLine.endsWith("-")) {
+              reconstructedText = reconstructedText.slice(0, -1) + lineStr;
+            } else {
+              reconstructedText += " " + lineStr;
+            }
+          }
+        }
+        lastLineText = lineStr;
+        lastY = y;
+      }
+
+      return reconstructedText;
+    }
+
     function normalizeForSearch(value) {
       return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
     }
 
-    async function searchDocument(query) {
+    let searchVersion = 0;
+    const searchCache = new Map();
+    const maxCachedPages = 160;
+
+    async function searchDocument(query, id) {
+      const version = ++searchVersion;
       const needle = normalizeForSearch((query || '').trim());
-      if (!pdfDoc || needle.length < 2) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search-results', pages: [] }));
-        return;
-      }
       const pages = [];
-      for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
-        try {
-          let text = pageTextCache[pageNum];
-          if (!text) {
-            const page = await pdfDoc.getPage(pageNum);
-            const content = await page.getTextContent();
-            text = content.items.map(item => item.str || '').join(' ');
-          }
-          if (normalizeForSearch(text).includes(needle)) pages.push(pageNum);
-        } catch (_) {}
+      if (pdfDoc && needle.length >= 2) {
+        for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+          if (version !== searchVersion) return;
+          try {
+            let text = searchCache.get(pageNum);
+            if (text === undefined) {
+              const page = await pdfDoc.getPage(pageNum);
+              const content = await page.getTextContent();
+              if (version !== searchVersion) return;
+              text = normalizeForSearch(reconstructPage(content.items).replace(/\s+/g, ' '));
+              if (searchCache.size < maxCachedPages) searchCache.set(pageNum, text);
+            }
+            if (text.includes(needle)) pages.push(pageNum);
+          } catch (_) {}
+        }
       }
-      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search-results', pages }));
+      if (version === searchVersion) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search-results', id, pages }));
+      }
     }
 
     // Extraer y mostrar el texto de una página
@@ -802,79 +944,7 @@
         const page = await pdfDoc.getPage(pageNum);
         const textContent = await page.getTextContent();
         
-        // Algoritmo optimizado de agrupación de texto para mantener líneas y párrafos
-        const lines = {};
-        for (const item of textContent.items) {
-          if (!item.str.trim()) continue;
-          const y = Math.round(item.transform[5] / 8) * 8; // agrupar en saltos de 8px
-          if (!lines[y]) lines[y] = [];
-          lines[y].push(item);
-        }
-        
-        const sortedY = Object.keys(lines).map(Number).sort((a, b) => b - a);
-        
-        // Calcular el espaciado de línea típico de la página para adaptar los saltos de párrafo
-        const gaps = [];
-        for (let i = 1; i < sortedY.length; i++) {
-          gaps.push(Math.abs(sortedY[i] - sortedY[i-1]));
-        }
-        const typicalGaps = gaps.filter(g => g >= 8 && g <= 35);
-        const avgGap = typicalGaps.length > 0 
-          ? typicalGaps.reduce((sum, g) => sum + g, 0) / typicalGaps.length 
-          : 15;
-
-        let reconstructedText = "";
-        let lastY = null;
-        let lastLineText = "";
-        
-        for (const y of sortedY) {
-          const lineItems = lines[y].sort((a, b) => a.transform[4] - b.transform[4]);
-          
-          // Deduplicar textos superpuestos (común en PDFs para simular negritas o sombras)
-          const deduplicatedItems = [];
-          for (let i = 0; i < lineItems.length; i++) {
-            const current = lineItems[i];
-            if (deduplicatedItems.length === 0) {
-              deduplicatedItems.push(current);
-              continue;
-            }
-            const last = deduplicatedItems[deduplicatedItems.length - 1];
-            const xDiff = Math.abs(current.transform[4] - last.transform[4]);
-            const isSameText = current.str.trim() === last.str.trim();
-            
-            if (isSameText && xDiff < 5) {
-              continue;
-            }
-            deduplicatedItems.push(current);
-          }
-
-          const lineStr = deduplicatedItems.map(item => item.str).join(' ').trim();
-          if (!lineStr) continue;
-          
-          if (reconstructedText === "") {
-            reconstructedText = lineStr;
-          } else {
-            const prevLine = lastLineText || "";
-            const endsWithPunctuation = /[.?!:]["']?$/.test(prevLine.trim());
-            const yGap = lastY !== null ? Math.abs(lastY - y) : 0;
-            
-            // Umbrales adaptativos basados en el diseño de la página
-            const isParagraphBreak = (endsWithPunctuation && yGap > avgGap * 1.3) || (yGap > avgGap * 2.2);
-            
-            if (isParagraphBreak) {
-              reconstructedText += "\n\n" + lineStr;
-            } else {
-              // Si la línea anterior termina con un guión de separación silábica, lo removemos y unimos directamente
-              if (prevLine.endsWith("-")) {
-                reconstructedText = reconstructedText.slice(0, -1) + lineStr;
-              } else {
-                reconstructedText += " " + lineStr;
-              }
-            }
-          }
-          lastLineText = lineStr;
-          lastY = y;
-        }
+        let reconstructedText = reconstructPage(textContent.items);
 
         if (!reconstructedText.trim()) {
           reconstructedText = "[Página vacía o contiene solo imágenes]";
@@ -958,7 +1028,7 @@
     // Ir a una página en particular
     function goToPage(pageNum, scrollBehavior = 'smooth') {
       if (!pdfDoc || pageNum < 1 || pageNum > pdfDoc.numPages) return;
-      currentPage = pageNum;
+      notifyPageChange(pageNum);
 
       isJumpingToPage = pageNum;
       if (jumpTimeout) clearTimeout(jumpTimeout);
@@ -1081,7 +1151,10 @@
             goToPage(msg.page, msg.behavior || 'smooth');
             break;
           case 'search':
-            searchDocument(msg.query);
+            searchDocument(msg.query, msg.id);
+            break;
+          case 'cancel-search':
+            searchVersion++;
             break;
         }
       } catch (err) {

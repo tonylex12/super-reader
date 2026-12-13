@@ -1,5 +1,5 @@
 import './global.css';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, ActivityIndicator, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -20,9 +20,14 @@ SplashScreen.preventAutoHideAsync();
 export default function App() {
   const [appReady, setAppReady] = useState(false);
   const [currentScreen, setCurrentScreen] = useState<'dashboard' | 'reader'>('dashboard');
-  const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
+  const [recentFiles, setHistory] = useState<RecentFile[]>([]);
+  const historyRef = useRef<RecentFile[]>([]);
+  const setRecentFiles = (files: RecentFile[]) => {
+    historyRef.current = files;
+    setHistory(files);
+  };
   const [globalTheme, setGlobalTheme] = useState<'light' | 'dark' | 'sepia' | 'forest'>('light');
-  
+
   // Estado del archivo PDF abierto
   const [selectedPdf, setSelectedPdf] = useState<{ uri: string; name: string } | null>(null);
   const [initialPage, setInitialPage] = useState(1);
@@ -33,11 +38,7 @@ export default function App() {
   useEffect(() => {
     async function initApp() {
       try {
-        // 1. Preparar recursos de PDF.js en el almacenamiento de la app
-        await copyAssetsToDocDir();
-        
-        // 2. Cargar configuraciones guardadas e historial
-        await loadSettingsAndHistory();
+        await Promise.all([copyAssetsToDocDir(), loadSettingsAndHistory()]);
       } catch (err) {
         console.error("Error durante la inicialización:", err);
         CustomAlert.alert("Error", "Ocurrió un error al preparar el lector local.");
@@ -61,30 +62,26 @@ export default function App() {
 
       const targetDir = `${FileSystem.documentDirectory}pdf_viewer/`;
       const dirInfo = await FileSystem.getInfoAsync(targetDir);
-      
+
       // Creamos la carpeta si no existe
       if (!dirInfo.exists) {
         await FileSystem.makeDirectoryAsync(targetDir, { intermediates: true });
       }
 
-      // Copiamos los archivos uno por uno
-      for (const [filename, module] of Object.entries(assets)) {
+      // Cada recurso se renueva solo cuando cambia su contenido o falta en disco.
+      await Promise.all(Object.entries(assets).map(async ([filename, module]) => {
         const asset = Asset.fromModule(module);
+        const dest = targetDir + filename;
+        const key = '@superreader_asset_' + filename;
+        const [info, hash] = await Promise.all([
+          FileSystem.getInfoAsync(dest), AsyncStorage.getItem(key)
+        ]);
+        if (info.exists && info.size > 0 && asset.hash && hash === asset.hash) return;
         await asset.downloadAsync();
-        
-        const dest = `${targetDir}${filename}`;
-        
-        // Eliminar el archivo existente para forzar la actualización del asset modificado
-        const fileInfo = await FileSystem.getInfoAsync(dest);
-        if (fileInfo.exists) {
-          await FileSystem.deleteAsync(dest, { idempotent: true });
-        }
-
-        await FileSystem.copyAsync({
-          from: asset.localUri || asset.uri,
-          to: dest
-        });
-      }
+        if (info.exists) await FileSystem.deleteAsync(dest, { idempotent: true });
+        await FileSystem.copyAsync({ from: asset.localUri || asset.uri, to: dest });
+        if (asset.hash) await AsyncStorage.setItem(key, asset.hash);
+      }));
     } catch (err) {
       console.error("Error al copiar recursos locales:", err);
       throw err;
@@ -94,17 +91,17 @@ export default function App() {
   // Cargar tema e historial de AsyncStorage
   const loadSettingsAndHistory = async () => {
     try {
-      const savedTheme = await AsyncStorage.getItem('@superreader_theme');
+      const [[, savedTheme], [, savedHistory], [, savedNotes]] = await AsyncStorage.multiGet([
+        '@superreader_theme', '@superreader_history', '@superreader_notes',
+      ]);
       if (savedTheme) {
         setGlobalTheme(savedTheme as any);
       }
 
-      const savedHistory = await AsyncStorage.getItem('@superreader_history');
       if (savedHistory) {
         setRecentFiles(JSON.parse(savedHistory));
       }
 
-      const savedNotes = await AsyncStorage.getItem('@superreader_notes');
       if (savedNotes) {
         setNotes(JSON.parse(savedNotes));
       }
@@ -136,7 +133,7 @@ export default function App() {
       }
 
       const selectedAsset = result.assets[0];
-      
+
       // Creamos la carpeta de documentos guardados si no existe
       const documentsDir = `${FileSystem.documentDirectory}documents/`;
       const dirInfo = await FileSystem.getInfoAsync(documentsDir);
@@ -174,14 +171,15 @@ export default function App() {
   const updateCurrentFile = async (patch: Partial<RecentFile>) => {
     if (!selectedPdf) return;
     try {
-      const existingFile = recentFiles.find(file => file.uri === selectedPdf.uri);
+      const history = historyRef.current;
+      const existingFile = history.find(file => file.uri === selectedPdf.uri);
       const updatedFile: RecentFile = {
         uri: selectedPdf.uri,
         name: selectedPdf.name,
-        lastOpened: new Date().toISOString(), page: 1, totalPages: 0,
-        ...existingFile, ...patch,
+        page: 1, totalPages: 0,
+        ...existingFile, ...patch, lastOpened: new Date().toISOString(),
       };
-      const newHistory = [updatedFile, ...recentFiles.filter(file => file.uri !== selectedPdf.uri)];
+      const newHistory = [updatedFile, ...history.filter(file => file.uri !== selectedPdf.uri)];
       setRecentFiles(newHistory);
       await AsyncStorage.setItem('@superreader_history', JSON.stringify(newHistory));
     } catch (err) {
@@ -245,7 +243,7 @@ export default function App() {
       const updatedNotes = [newNote, ...notes];
       setNotes(updatedNotes);
       await AsyncStorage.setItem('@superreader_notes', JSON.stringify(updatedNotes));
-      CustomAlert.alert("Nota Guardada", "Tu reflexión ha sido almacenada con éxito en la pestaña 'Mis Notas'.");
+      CustomAlert.alert("Nota Guardada", "Tu reflexión ha sido almacenada con éxito en la pestaña 'Notas'.");
     } catch (err) {
       console.error("Error guardando nota:", err);
     }
@@ -284,21 +282,21 @@ export default function App() {
   }
 
   const outerBgStyle = {
-    light: '#F8FAFC', // slate-50
+    light: '#F3F7F6',
     dark: '#121212',  // neutral-950
     sepia: '#F4ECD8', // sepia-bg
     forest: '#14241C', // forest-bg
   }[globalTheme];
 
-  const statusBarContentStyle = 
+  const statusBarContentStyle =
     globalTheme === 'dark' || globalTheme === 'forest' ? 'light-content' : 'dark-content';
 
   return (
     <SafeAreaProvider>
       <View style={{ flex: 1, backgroundColor: outerBgStyle }}>
-        <StatusBar barStyle={statusBarContentStyle} translucent backgroundColor="transparent" />
+        <StatusBar barStyle={statusBarContentStyle} />
         <CustomAlertModal theme={globalTheme} />
-        
+
         {currentScreen === 'dashboard' ? (
           <Dashboard
             recentFiles={recentFiles}

@@ -14,15 +14,15 @@ export function useReaderHtml(viewerUrl: string) {
         const pdfJsUrl = `${FileSystem.documentDirectory}pdf_viewer/pdf.min.js`;
         const pdfWorkerJsUrl = `${FileSystem.documentDirectory}pdf_viewer/pdf.worker.min.js`;
 
-        let html = await FileSystem.readAsStringAsync(viewerUrl);
-        const pdfJsCode = await FileSystem.readAsStringAsync(pdfJsUrl);
-        const pdfWorkerBase64 = await FileSystem.readAsStringAsync(pdfWorkerJsUrl, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-        
-        html = html.replace(
+        const [template, pdfJsCode, pdfWorkerBase64] = await Promise.all([
+          FileSystem.readAsStringAsync(viewerUrl),
+          FileSystem.readAsStringAsync(pdfJsUrl),
+          FileSystem.readAsStringAsync(pdfWorkerJsUrl, { encoding: FileSystem.EncodingType.Base64 }),
+        ]);
+
+        let html = template.replace(
           '<script src="pdf.min.js"></script>',
-          `<script>${pdfJsCode}</script>`
+          () => `<script>${pdfJsCode}</script>`
         );
 
         const injectScript = `<script>window.PDF_WORKER_BASE64 = "${pdfWorkerBase64}";</script>`;
