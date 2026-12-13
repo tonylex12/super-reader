@@ -120,3 +120,61 @@ test("Conserva los espacios explícitos y no altera cadenas incompletas", async 
   assert.equal(await readLine([fragment("a ab bc cd de", 0)]), "a ab bc cd de");
   assert.equal(await readLine([fragment("Título", 0), fragment("Título", 0.6)]), "Título");
 });
+
+function textPage(...lines) {
+  return lines.map((line, index) => fragment(line, 0, line.length * 8, 800 - index * 16));
+}
+
+function textViewer(pages) {
+  const reader = viewer(pages);
+  const containers = pages.map(() => ({
+    prepend(header) {
+      this.header = header;
+    },
+  }));
+  reader.context.document.createElement = () => ({});
+  reader.context.document.getElementById = (id) => containers[Number(id.split("-").pop()) - 1];
+  return { ...reader, containers };
+}
+
+test("Separa el encabezado repetido de las páginas 2 y 3 aunque la portada use dos líneas", async () => {
+  const author = "Carlos Ruiz Zafón";
+  const title = "La sombra del viento";
+  const heading = author + " " + title;
+  const body = ["Primer capítulo", "de que sus ojos", "era viejo."];
+  const { context, containers, reads } = textViewer([
+    textPage(author, title, body[0]),
+    textPage(heading, body[1]),
+    textPage(heading, body[2]),
+  ]);
+  await Promise.all([3, 2, 1].map((page) => context.loadPageText(page)));
+  containers.forEach((container, i) => {
+    assert.equal(container.header.className, "running-header");
+    assert.equal(container.header.textContent, heading);
+    assert.equal(container.innerText, body[i]);
+  });
+  assert.equal(reads(), 3);
+});
+
+test("No separa frases distintas que empiezan igual ni títulos únicos", async () => {
+  const { context, containers } = textViewer([
+    textPage("Primer capítulo", "Empezó a llover."),
+    textPage("La casa estaba vacía", "al amanecer."),
+    textPage("La casa estaba llena", "al anochecer."),
+  ]);
+  await Promise.all([1, 2, 3].map((page) => context.loadPageText(page)));
+  assert.ok(containers.every((container) => !container.header));
+  assert.equal(containers[1].innerText, "La casa estaba vacía al amanecer.");
+});
+
+test("Reconoce el encabezado al saltar directamente a una página posterior", async () => {
+  const { context, containers } = textViewer([
+    textPage("Portada"),
+    textPage("Una autora", "Un libro", "Comenzó el viaje."),
+    textPage("Una autora", "Un libro", "Siguió el camino."),
+    textPage("Una autora", "Un libro", "Llegó al destino."),
+  ]);
+  await context.loadPageText(4);
+  assert.equal(containers[3].header.textContent, "Una autora Un libro");
+  assert.equal(containers[3].innerText, "Llegó al destino.");
+});

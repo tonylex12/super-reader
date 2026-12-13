@@ -134,6 +134,15 @@
       font-size: 18px;
     }
 
+    .running-header {
+      display: block;
+      font-style: italic;
+      font-size: 0.9em;
+      line-height: 1.4;
+      opacity: 0.78;
+      margin-bottom: 1.78em; /* Una línea del cuerpo, incluso al cambiar el tamaño. */
+    }
+
     .text-page-header {
       font-size: 12px;
       opacity: 0.6;
@@ -454,6 +463,7 @@
 
       searchVersion++;
       searchCache.clear();
+      samplePages.clear();
 
       // Limpiar vistas existentes
       originalView.innerHTML = '';
@@ -837,7 +847,7 @@
       return line.trim();
     }
 
-    function reconstructPage(items) {
+    function extractLines(items) {
       // Algoritmo optimizado de agrupación de texto para mantener líneas y párrafos
       const lines = {};
       for (const item of items) {
@@ -847,8 +857,57 @@
         lines[y].push(item);
       }
 
-      const sortedY = Object.keys(lines).filter(y => lines[y].some(item => item.str.trim())).map(Number).sort((a, b) => b - a);
+      return Object.keys(lines).map(Number).sort((a, b) => b - a).map(y => ({
+        y,
+        text: reconstructLine(lines[y].sort((a, b) => a.transform[4] - b.transform[4]))
+      })).filter(line => line.text);
+    }
 
+    // Compartir la extracción de las páginas de muestra entre lecturas simultáneas.
+    const samplePages = new Map();
+    function readLines(pageNum) {
+      if (samplePages.has(pageNum)) return samplePages.get(pageNum);
+      const pending = pdfDoc.getPage(pageNum)
+        .then(page => page.getTextContent())
+        .then(content => extractLines(content.items));
+      if (pageNum <= 3) {
+        samplePages.set(pageNum, pending);
+        pending.catch(() => samplePages.delete(pageNum));
+      }
+      return pending;
+    }
+
+    // Comparar líneas completas antes de unirlas en párrafos. La portada puede
+    // separar autor y título aunque las páginas interiores los combinen.
+    function headerCandidates(lines) {
+      const candidates = [];
+      let text = '';
+      for (const line of lines.slice(0, 2)) {
+        text = (text + ' ' + line.text).trim().replace(/\s+/g, ' ');
+        if (text.length > 110) break;
+        candidates.push(text);
+      }
+      return candidates;
+    }
+
+    async function runningHeaderLength(pageNum, lines) {
+      if (lines.length < 2 || pdfDoc.numPages < 2) return 0;
+      const samples = [2, 3, 1].filter(n => n <= pdfDoc.numPages && n !== pageNum).slice(0, 2);
+      const references = await Promise.all(samples.map(n =>
+        readLines(n).then(headerCandidates).catch(() => [])
+      ));
+      const candidates = headerCandidates(lines);
+      for (let count = Math.min(candidates.length, lines.length - 1); count > 0; count--) {
+        const text = candidates[count - 1];
+        if (text.length >= 6 && /\p{L}/u.test(text) && references.some(list => list.includes(text))) {
+          return count;
+        }
+      }
+      return 0;
+    }
+
+    function reconstructPage(lines) {
+      const sortedY = lines.map(line => line.y);
       // Calcular el espaciado de línea típico de la página para adaptar los saltos de párrafo
       const gaps = [];
       for (let i = 1; i < sortedY.length; i++) {
@@ -863,12 +922,7 @@
       let lastY = null;
       let lastLineText = "";
 
-      for (const y of sortedY) {
-        const lineItems = lines[y].sort((a, b) => a.transform[4] - b.transform[4]);
-
-        const lineStr = reconstructLine(lineItems);
-        if (!lineStr) continue;
-
+      for (const { y, text: lineStr } of lines) {
         if (reconstructedText === "") {
           reconstructedText = lineStr;
         } else {
@@ -918,7 +972,7 @@
               const page = await pdfDoc.getPage(pageNum);
               const content = await page.getTextContent();
               if (version !== searchVersion) return;
-              text = normalizeForSearch(reconstructPage(content.items).replace(/\s+/g, ' '));
+              text = normalizeForSearch(reconstructPage(extractLines(content.items)).replace(/\s+/g, ' '));
               if (searchCache.size < maxCachedPages) searchCache.set(pageNum, text);
             }
             if (text.includes(needle)) pages.push(pageNum);
@@ -941,10 +995,9 @@
         loadingPageText[pageNum] = true;
         sendLog('Cargando texto de página: ' + pageNum);
         
-        const page = await pdfDoc.getPage(pageNum);
-        const textContent = await page.getTextContent();
-        
-        let reconstructedText = reconstructPage(textContent.items);
+        const lines = await readLines(pageNum);
+        const headerLength = await runningHeaderLength(pageNum, lines);
+        let reconstructedText = reconstructPage(lines.slice(headerLength));
 
         if (!reconstructedText.trim()) {
           reconstructedText = "[Página vacía o contiene solo imágenes]";
@@ -961,6 +1014,12 @@
 
         pageTextCache[pageNum] = reconstructedText;
         textContainer.innerText = reconstructedText;
+        if (headerLength) {
+          const header = document.createElement('span');
+          header.className = 'running-header';
+          header.textContent = lines.slice(0, headerLength).map(line => line.text).join(' ');
+          textContainer.prepend(header);
+        }
         delete loadingPageText[pageNum];
 
         // Re-alinear si hay un salto activo para contrarrestar cambios de altura por texto
