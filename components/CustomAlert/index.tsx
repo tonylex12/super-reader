@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { View, Text, TouchableOpacity, Modal, StyleSheet } from "react-native";
+import { READER_GREEN } from "../Reader/types";
 import { Feather } from "@expo/vector-icons";
 
 // ==========================================
@@ -167,7 +168,7 @@ export const CustomAlertModal = React.memo(({ theme }: CustomAlertModalProps) =>
   // Color de icono según tipo
   const getIconColor = () => {
     if (iconName === "alert-octagon" || iconName === "trash-2") return "#EF4444";
-    return colors.iconColor;
+    return iconName === "clock" ? READER_GREEN : colors.iconColor;
   };
 
   return (
@@ -207,7 +208,7 @@ export const CustomAlertModal = React.memo(({ theme }: CustomAlertModalProps) =>
           <View style={resolvedButtons.length === 2 ? styles.rowButtons : styles.columnButtons}>
             {resolvedButtons.map((btn, index) => {
               // Estilos visuales del botón según su tipo
-              let bg: string = colors.buttonDefaultBg;
+              let bg: string = iconName === "clock" ? READER_GREEN : colors.buttonDefaultBg;
               let textCol: string = colors.buttonDefaultText;
 
               if (btn.style === "cancel") {

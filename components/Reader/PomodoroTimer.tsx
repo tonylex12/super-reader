@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { TouchableOpacity, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { THEME_COLORS, ThemeType } from "./types";
+import { READER_GREEN, THEME_COLORS, ThemeType } from "./types";
 import { CustomAlert } from "../CustomAlert";
 import { TimeInputModal } from "./TimeInputModal";
 import { ReadingNoteModal } from "../Notes";
@@ -196,22 +196,16 @@ export const PomodoroTimer = React.memo(({
         accessibilityLabel={`Temporizador Pomodoro, ${formatTime(secondsLeft)}`}
         hitSlop={6}
         onPress={isPaused ? handlePausedPress : handlePress}
-        style={{ 
-          backgroundColor: isRunning ? colors.accent : colors.buttonBg,
-          borderColor: isRunning ? "transparent" : colors.border
-        }}
-        className="flex-row items-center px-3 py-1.5 rounded-full border mr-1"
+        style={{ backgroundColor: READER_GREEN }}
+        className="flex-row items-center px-3 py-1.5 rounded-full mr-1"
       >
-        <Feather 
-          name="clock" 
-          size={14} 
-          color={isRunning ? "#FFFFFF" : colors.iconColor} 
+        <Feather
+          name={isPaused ? "pause" : "clock"}
+          size={14}
+          color="#FFFFFF"
           className="mr-1.5"
         />
-        <Text 
-          style={{ color: isRunning ? "#FFFFFF" : colors.text }} 
-          className="font-semibold text-xs tabular-nums"
-        >
+        <Text className="font-semibold text-xs tabular-nums text-white">
           {formatTime(secondsLeft)}
         </Text>
         {isRunning && (

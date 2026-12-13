@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity, Modal, TextInput } from "react-native";
-import { THEME_COLORS, ThemeType } from "./types";
+import { READER_GREEN, THEME_COLORS, ThemeType } from "./types";
 
 interface TimeInputModalProps {
   visible: boolean;
@@ -89,7 +89,7 @@ export const TimeInputModal = React.memo(({
 
             <TouchableOpacity
               onPress={handleConfirm}
-              style={{ backgroundColor: colors.accent }}
+              style={{ backgroundColor: READER_GREEN }}
               className="flex-1 rounded-2xl py-3 items-center"
             >
               <Text className="text-white font-semibold text-sm">

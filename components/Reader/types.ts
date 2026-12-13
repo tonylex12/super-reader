@@ -1,3 +1,5 @@
+export const READER_GREEN = "#106960";
+
 export const THEME_COLORS = {
   light: {
     bg: "#FFFFFF",          // white
@@ -6,7 +8,7 @@ export const THEME_COLORS = {
     text: "#1E293B",        // slate-800
     textMuted: "#64748B",   // slate-500
     border: "#E2E8F0",      // slate-200
-    accent: "#106960",      // blue-600
+    accent: READER_GREEN,
     accentText: "#FFFFFF",
     buttonBg: "#F1F5F9",    // slate-100
     sheetBg: "#F8FAFC",     // slate-50
@@ -19,7 +21,7 @@ export const THEME_COLORS = {
     text: "#E2E8F0",        // neutral-200
     textMuted: "#ACB7B8",   // neutral-500
     border: "#262626",      // neutral-800
-    accent: "#106960",      // blue-600
+    accent: READER_GREEN,
     accentText: "#FFFFFF",
     buttonBg: "#171717",    // neutral-900
     sheetBg: "#171717",     // neutral-900
